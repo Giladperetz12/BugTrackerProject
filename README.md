@@ -37,11 +37,11 @@ similar in spirit to tools like Jira, that demonstrates:
 
 - [x] Repository created and connected to GitHub  
 - [x] Initial project structure  
-- [ ] FastAPI app skeleton  
-- [ ] Database models (User, Project, Ticket)  
-- [ ] CRUD endpoints for tickets  
-- [ ] Basic authentication (JWT)  
-- [ ] Tests for core functionality  
+- [x] FastAPI app skeleton  
+- [x] Database models (User, Project, Ticket)  
+- [x] CRUD endpoints for tickets  
+- [x] Basic authentication (JWT)  
+- [x] Tests for core functionality  
 
 ---
 
