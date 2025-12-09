@@ -1,6 +1,18 @@
-from fastapi import FastAPI , HTTPException
+from fastapi import FastAPI , HTTPException , Depends
 from pydantic import BaseModel
 from typing import List,Optional
+from .Database import Base, engine, SessionLocal
+from . import models
+from sqlalchemy.orm import Session
+
+
+Base.metadata.create_all(bind=engine)
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
 
 app = FastAPI(title="Bug Tracker API")
 
@@ -9,11 +21,15 @@ class Ticket(BaseModel):
     id: int
     title: str
     description: Optional[str] = None
-    satus: str = "Open" #Open // In progress // Done
+    status: str = "Open"
+
 #Creating a ticket object
 class TicketCreate(BaseModel):
     title: str
     description: Optional[str] = None
+
+
+
 #Updating ticket status
 class TicketUpdate(BaseModel):
     title: Optional[str] = None
@@ -21,9 +37,6 @@ class TicketUpdate(BaseModel):
     status: Optional[str] = None #Open --> In progress --> Done
 
 
-#Managing list to manage the tickets
-tickets_db: List[Ticket] = []
-ticket_id = 1
 
 #All tickets functions :
 @app.get("/")
@@ -35,50 +48,94 @@ def health_check():
     return {"status": "healthy"}
 
 @app.get("/tickets", response_model=List[Ticket])
-def list_tickets():
-    return tickets_db
-
-def find_ticket_index(ticket_id: int) -> int | None:
-    for index, ticket in enumerate(tickets_db):
-        if ticket.id == ticket_id:
-            return index
-    return None
+def list_tickets(db: Session = Depends(get_db)):
+    tickets_db_rows = db.query(models.TicketDB).all()
+    return [
+        Ticket(
+            id = ticket.id,
+            title = ticket.title,
+            description= ticket.description,
+            status = ticket.status
+        )
+        for ticket in tickets_db_rows
+    ]
 
 @app.post("/tickets", response_model=Ticket)
-def create_ticket(ticket: TicketCreate):
-    global ticket_id
-    new_ticket = Ticket(
-        id = ticket_id,
-        title = ticket.title,
-        description = ticket.description,
-        satus = "OPEN"
+def create_ticket(ticket: TicketCreate, db: Session = Depends(get_db)):
+    new_ticket_db = models.TicketDB(
+        title=ticket.title,
+        description=ticket.description,
+        status="OPEN"
     )
-    tickets_db.append(new_ticket)
-    ticket_id +=1
-    return new_ticket
+    db.add(new_ticket_db)
+    db.commit()
+    db.refresh(new_ticket_db)
+
+    return Ticket(
+        id=new_ticket_db.id,
+        title=new_ticket_db.title,
+        description=new_ticket_db.description,
+        status=new_ticket_db.status,
+    )
 
 @app.get("/tickets/{ticket_id}")
-def get_ticket(ticket_id: int):
-    index = find_ticket_index(ticket_id)
-    if index == None:
+def get_ticket(ticket_id: int, db: Session = Depends(get_db)):
+    ticket_db = (
+         db.query(models.TicketDB)
+        .filter(models.TicketDB.id == ticket_id)
+        .first()
+    )
+    if ticket_db == None:
         raise HTTPException(status_code=404, detail="Ticket not found")
-    return tickets_db[index]
+
+    return Ticket(
+        id = ticket_db.id,
+        title = ticket_db.title,
+        description = ticket_db.description,
+        status = ticket_db.status
+    )
 
 @app.put("/tickets/{ticket_id}", response_model=Ticket)
-def update_ticket(ticket_id: int, updates : TicketUpdate):
-    index = find_ticket_index(ticket_id)
-    if index == None:
+def update_ticket(ticket_id: int,
+                  update_data : TicketUpdate,
+                  db: Session = Depends(get_db)
+                  ):
+    ticket_db = (
+        db.query(models.TicketDB)
+        .filter(models.TicketDB.id == ticket_id)
+        .first()
+    )
+
+    if ticket_db is None:
         raise HTTPException(status_code=404, detail="Ticket not found")
-    ticket = tickets_db[index]
-    updated_ticket = ticket.copy(update=updates.model_dump(exclude_unset=True))
-    tickets_db[index] = updated_ticket
-    return updated_ticket
+
+    data = update_data.model_dump(exclude_unset=True)
+    for field, value in data.items():
+        setattr(ticket_db, field, value)
+
+    db.commit()
+    db.refresh(ticket_db)
+
+    return Ticket(
+        id = ticket_db.id,
+        title = ticket_db.title,
+        description = ticket_db.description,
+        status = ticket_db.status,
+    )
+
 
 @app.delete("/tickets/{ticket_id}")
-def delete_ticket(ticket_id: int):
-    index = find_ticket_index(ticket_id)
-    if index == None:
+def delete_ticket(ticket_id: int,db: Session = Depends(get_db)):
+    ticket_db = (
+        db.query(models.TicketDB)
+        .filter(models.TicketDB.id == ticket_id)
+        .first()
+    )
+    if ticket_db is None:
         raise HTTPException(status_code=404, detail="Ticket not found")
-    deleted_ticket = tickets_db.pop(index)
-    return {"detail" : f"Ticket {deleted_ticket.id} deleted"}
+    db.delete(ticket_db)
+    db.commit()
+
+    return {"detail": f"Ticket {ticket_id} deleted"}
+
 
